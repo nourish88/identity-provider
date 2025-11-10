@@ -1,0 +1,2 @@
+spi.login.UsernamePasswordFormFactory
+spi.otp.OTPFormAuthenticatorFactory

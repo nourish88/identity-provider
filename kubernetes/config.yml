@@ -1,0 +1,31 @@
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: juga-keycloak
+  namespace: default
+  labels:
+    app: juga-keycloak
+  annotations:
+    kubesphere.io/creator: admin
+data:
+  KC_DB: postgres
+  KC_DB_SCHEMA: public
+  KC_DB_URL_DATABASE: ps_db
+  KC_DB_URL_HOST: postgres
+  KC_DB_URL_PORT: '5432'
+  KC_DB_URL_PROPERTIES: ''
+  KC_HTTP_RELATIVE_PATH: /auth
+  KC_PROXY_HEADERS: xforwarded
+  KC_LOG_LEVEL: 'INFO,org.infinispan:DEBUG,org.jgroups:DEBUG'
+  KC_TRANSACTION_XA_ENABLED: 'false'
+  JGROUPS_DISCOVERY_PROTOCOL: JDBC_PING
+  CACHE_OWNERS_COUNT: '2'
+  CACHE_OWNERS_AUTH_SESSIONS_COUNT: '2'
+  KC_HOSTNAME_PORT: '8080'
+  KC_HOSTNAME_STRICT_BACKCHANNEL: 'false'
+  KC_HTTP_ENABLED: 'true'
+  KC_HOSTNAME_STRICT_HTTPS: 'false'
+  KC_HEALTH_ENABLED: 'true'
+  KC_HOSTNAME_STRICT: 'false'
+  KC_HOSTNAME_URL: 'http://localhost:8080/'
+  KC_HOSTNAME_ADMIN_URL: 'http://localhost:8080/'

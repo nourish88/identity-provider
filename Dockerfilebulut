@@ -1,0 +1,23 @@
+#FROM kutuphane.jandarma.gov.tr/keycloak/keycloak:4061
+FROM keycloak/keycloak:26.0.5
+
+# ENV KC_HTTP_RELATIVE_PATH=/auth
+# ENV KC_HTTP_PORT=8080
+# ENV KC_PROXY_HEADERS=xforwarded
+# ENV KC_LOG_LEVEL=ERROR,org.infinispan:ERROR,org.jgroups:ERROR
+# ENV KC_CACHE_CONFIG_FILE=cache-ispn-jdbc-ping.xml
+# ENV KC_TRANSACTION_XA_ENABLED=false
+# ENV JGROUPS_DISCOVERY_PROTOCOL=JDBC_PING
+# ENV CACHE_OWNERS_COUNT=2
+# ENV CACHE_OWNERS_AUTH_SESSIONS_COUNT=2
+# ENV KC_HOSTNAME_PORT=8080
+# ENV KC_HOSTNAME_STRICT_BACKCHANNEL=false
+# ENV KC_HTTP_ENABLED=true
+# ENV KC_HOSTNAME_STRICT_HTTPS=false
+# ENV KC_HEALTH_ENABLED=true
+# ENV KC_DB=postgres
+
+COPY ./themes/ /opt/keycloak/themes/
+COPY ./Providers/ /opt/keycloak/providers/
+COPY ./mssql-jdbc/ /opt/keycloak/providers/
+COPY ./Configuration/cache-ispn-jdbc-ping.xml /opt/keycloak/conf/cache-ispn-jdbc-ping.xml

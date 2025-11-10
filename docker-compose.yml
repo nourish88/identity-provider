@@ -1,0 +1,117 @@
+version: '3.9'
+x-keycloak-common: &keycloak-common
+  build:
+    context: .
+    dockerfile: ./Dockerfile
+  restart: unless-stopped
+  logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+  #command: ["start-dev","--hostname-strict=false"]
+  # command: ["start","--optimized","--proxy","edge","--hostname-strict=false"]
+  # command: ["start"]
+  expose:
+    - 8080
+    - 8787
+    - 7800
+  command: ["start-dev","--hostname-strict=false"]
+  depends_on:
+    - postgres
+
+x-keycloak-common-variables: &keycloak-common-variables
+  KC_HTTP_RELATIVE_PATH: /auth
+  KC_SSL_REQUIRED: "NONE"
+  KC_PROXY_HEADERS: xforwarded
+  KC_BOOTSTRAP_ADMIN_USERNAME: admin
+  KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+  KC_HOSTNAME_URL: http://localhost:8080/
+  KC_HOSTNAME_ADMIN_URL: http://localhost:8080/
+  KC_DB_URL_PROPERTIES: ""
+  KC_LOG_LEVEL: "INFO,org.infinispan:DEBUG,org.jgroups:DEBUG"
+  KC_CACHE_CONFIG_FILE: cache-ispn-jdbc-ping.xml
+  KC_TRANSACTION_XA_ENABLED: false
+  JGROUPS_DISCOVERY_PROTOCOL: JDBC_PING
+  CACHE_OWNERS_COUNT: 2
+  CACHE_OWNERS_AUTH_SESSIONS_COUNT: 2
+  KC_HOSTNAME_PORT: 8080
+  KC_HOSTNAME_STRICT_BACKCHANNEL: false
+  KC_HTTP_ENABLED: true
+  KC_HOSTNAME_STRICT_HTTPS: false
+  KC_HEALTH_ENABLED: true
+  KC_DB: postgres
+  KC_DB_USERNAME: mydbuser
+  KC_DB_PASSWORD: mydbpassword
+  KC_DB_URL_DATABASE: mydb
+  KC_DB_URL_HOST: postgres
+  KC_DB_URL_PORT: 5432
+  KC_DB_SCHEMA: public
+  DEBUG: true
+  DEBUG_PORT: "*:8787"
+  KC_HOSTNAME_STRICT: false
+  
+services:
+  postgres:
+    hostname: postgres
+    image: postgres:latest
+    environment:
+      POSTGRES_DB: mydb
+      POSTGRES_USER: mydbuser
+      POSTGRES_PASSWORD: mydbpassword
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    networks:
+      - keycloak
+
+  keycloak_az_1:
+    <<: *keycloak-common
+    container_name: keycloak_az_1
+    hostname: keycloak_az_1
+    ports:
+      - 8080:8080
+      - 8787:8787
+    environment:
+      <<: *keycloak-common-variables
+      JGROUPS_DISCOVERY_EXTERNAL_IP: 172.24.1.1
+    networks:
+      keycloak:
+        ipv4_address: 172.24.1.1
+
+  # keycloak_az_2:
+  #   <<: *keycloak-common
+  #   container_name: keycloak_az_2
+  #   hostname: keycloak_az_2
+  #   environment:
+  #     <<: *keycloak-common-variables
+  #     JGROUPS_DISCOVERY_EXTERNAL_IP: 172.24.1.2
+  #   networks:
+  #     keycloak:
+  #       ipv4_address: 172.24.1.2
+
+  # nginx-container:
+  #   container_name: nginx-container
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile.nginx
+  #   privileged: true
+  #   ports:
+  #     - 8083:8083
+  #     - 8787:8787
+  #   depends_on:
+  #     - keycloak_az_1
+  #     - keycloak_az_2
+  #   networks:
+  #     - keycloak
+
+networks:
+  keycloak:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.24.0.0/16
+          gateway: 172.24.0.1
+
+volumes:
+  pg-data:
+    name: pg-data
+    driver: local

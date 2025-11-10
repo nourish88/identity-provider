@@ -1,0 +1,237 @@
+# Docker
+# Build a Docker image
+# https://docs.microsoft.com/azure/devops/pipelines/languages/docker
+# İhtiyaç halinde manuel çalıştırılsın diye trigger kapatıldı. Kamunet cluster ArgoCD ye geçerken bu pipeline Kamunet için kullanılacaktır. Işın-10/10/2025
+
+trigger:
+  branches:
+    exclude:
+    - refs/heads/main
+  # paths:
+  #   exclude:
+  #   - pipelines/keycloak2025/deployment.yaml
+  #   - pipelines/keycloak2025/test_deployment.yaml
+resources:
+- repo: self
+
+# variables:
+#   tag: '$(Build.BuildId)'
+
+stages:
+- stage: SonarQube
+  displayName: SonarQube Statik Kod Analizi
+  jobs:
+  - job: Analysis
+    displayName: Analize hazırlık ve kod analiz işlemleri
+    pool:
+      name: SonarQube_Yzl
+    steps:
+    - task: SonarQubePrepare@7
+      inputs:
+        SonarQube: 'SonarQube-Registry'
+        scannerMode: 'cli'
+        configMode: 'manual'
+        cliProjectKey: 'Keycloak2025'
+        cliProjectName: 'Keycloak2025'
+        cliSources: '.'
+        extraProperties: |
+          # Additional properties that will be passed to the scanner, 
+          # Put one key=value per line, example:
+          # sonar.exclusions=**/*.bin
+          sonar.ceritificationCheck=false
+          sonar.java.binaries=**
+    - task: SonarQubeAnalyze@7
+      inputs:
+        jdkversion: 'JAVA_HOME_21_X64'
+- stage: Build
+  displayName: Keycloak2025-CI-yaml
+  jobs:
+  - job: Build
+    displayName: Keycloak2025 Build Agent Pool Selection
+    pool:
+      name: Adalar
+    steps:
+    - task: Docker@2
+      displayName: Build image
+      inputs:
+        containerRegistry: 'JGNK Kutuphane'
+        repository: 'keycloak2025/images'
+        command: 'build'
+        Dockerfile: 'Dockerfile'
+        buildContext: '**'
+        tags: |
+          $(Build.SourceVersion)-$(Build.BuildId)
+          latest
+    - task: Docker@2
+      displayName: Push image
+      inputs:
+        containerRegistry: 'JGNK Kutuphane'
+        repository: 'keycloak2025/images'
+        command: 'push'
+        tags: |
+          $(Build.SourceVersion)-$(Build.BuildId)
+          latest
+    # Deployment dosyasında sadece imaj tag değişecek şekilde pipeline düzenlemesi yaptım. ARGO CD ye geçişte pipeline bu şekilde olacak diye karar verilmişti zaten. ISIN-06/09/2025
+    # Deployment dosyasının olduğu gibi değişmesi için replacetokens-CopyFiles-PublishBuildArtifacts adımlarını ekleyip Bash scripti güncelledim.
+    # - task: replacetokens@6
+    #   displayName: Replace tokens in **/juga-keycloak-test.yaml
+    #   inputs:
+    #     root: 'pipelines/keycloak2025'
+    #     sources: '**/juga-keycloak-test.yaml'
+    # - task: replacetokens@6
+    #   displayName: Replace tokens in **/juga-keycloak.yaml
+    #   inputs:
+    #     root: 'pipelines/keycloak2025'
+    #     sources: '**/juga-keycloak.yaml'
+    # - task: CopyFiles@2
+    #   displayName: Copy Files to $(Build.ArtifactStagingDirectory)
+    #   inputs:
+    #     SourceFolder: 'pipelines/keycloak2025'
+    #     Contents: '**'
+    #     TargetFolder: '$(Build.ArtifactStagingDirectory)'
+    # - task: PublishBuildArtifacts@1
+    #   displayName: Publish Artifact KEYCLOAK2025
+    #   inputs:
+    #     PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+    #     ArtifactName: 'KEYCLOAK2025'
+    #     publishLocation: 'Container'
+- stage: Test_Deploy
+  displayName: Keycloak2025-CD-Kamunet-yaml
+  jobs:
+  - job: Release
+    displayName: Kamunet-K8s-Test
+    pool:
+      name: Goksu-ArgoCD
+    steps:
+    # Deployment dosyasında sadece imaj tag değişeceği için bu task de kullanım dışı kaldı. ISIN-06/09/2025
+    # DownloadBuildArtifacts adımında Adalar havuzundan seçilen agent içindeki pipelines/keycloak2025 klasörü deploy aşamasında Goksu-ArgoCD havuzundan seçilen agent içindeki dizine kopyalanır.
+    # - task: DownloadBuildArtifacts@0
+    #   displayName: Build agent içindeki dosyaları yeni pool içindeki agent içine kopyala
+    #   inputs:
+    #     buildType: 'current'
+    #     downloadType: 'single'
+    #     artifactName: 'KEYCLOAK2025'
+    #     downloadPath: '$(Build.ArtifactStagingDirectory)'
+    #     ###downloadPath: '$(System.ArtifactsDirectory)'
+    #     cleanDestinationFolder: true
+    - task: Bash@3
+      displayName: 'Bash Script-(Build sonrası yeni imaj tag deployment dosyası olan juga-keycloak-test.yaml dosyasına yazılır.)'
+      inputs:
+        targetType: 'inline'
+        script: |
+          set -x
+          #env GIT_TERMINAL_PROMPT=1
+
+          #REPO_URL : Azure DevOps da argocd.git projesinin sag ustteki clone butonuna basildiginda SSH sekmesinde yazan adres
+          REPO_URL="ssh://tfs.jandarma.gov.tr:1903/tfs/ArgoCD/argocd.git/_git/argocd.git"
+
+          git config --global user.email "khargtfs01@example.com"
+          git config --global user.name "argocd-git-user"
+          NAMESPACE=keycloak2025
+          
+          git clone "$REPO_URL" /tmp/temp_repo
+
+          cd /tmp/temp_repo/apps/kamunet/applications/$NAMESPACE/test/deployment
+          REPLACE_TAG=$(cat juga-keycloak-test.yaml | grep image: | cut -d':' -f 3)
+          sed -i "s/$REPLACE_TAG/$BUILD_SOURCEVERSION-$BUILD_BUILDID/g" ./juga-keycloak-test.yaml
+          
+          git add .
+          git commit -m "$NAMESPACE/test/deployment/juga-keycloak-test.yaml dosyası güncellendi"
+          git push
+
+          rm -rf /tmp/temp_repo
+- stage: Scan
+  displayName:  Keycloak2025-CD-Kamunet-yaml
+  jobs:
+  - job: Scan
+    displayName: ZAP Scan
+    pool:
+      name: 'OwaspTest'
+    steps:
+    - task: CmdLine@2
+      displayName: Command Line Script (ZAP Scan)
+      inputs:
+        script: |
+          ReleaseId=$(Release.ReleaseId)
+          xmlfile=owasp-scan-report-kimliktestv26-test-$ReleaseId.xml
+          mdfile=owasp-scan-report-kimliktestv26-test-$ReleaseId.md
+          endpoint=https://kimliktestv26.jandarma.gov.tr
+          scantype=zap-full-scan.py
+          cd /zap/wrk
+          docker run -v $(pwd):/zap/wrk/:rw -t kutuphane.jandarma.gov.tr/azuredevops/zap2docker-stable:2.11.1 $scantype -t $endpoint -x $xmlfile -w $mdfile
+          RESULT=`cat $mdfile | grep High | awk '{print $4}'`
+          echo $RESULT
+          if [ "$RESULT" == "0" ] ;
+            then
+              echo "aciklik yok";
+              exit 0;
+            else
+              echo "aciklik var";
+              exit 1;
+          fi
+  - job: waitForValidation1
+    displayName: ZAP Taraması sonrası onay işlemi
+    dependsOn: Scan
+    pool:
+      name: 'server'
+    #timeoutInMinutes: 2
+    steps:
+    - task: ManualValidation@0
+      timeoutInMinutes: 10 
+      inputs:
+        notifyUsers: |
+          nuriaktas@jandarma.gov.tr
+          yunusgezer@jandarma.gov.tr
+        instructions: 'ZAP taraması tamamlandı. Prod cluster deploy aşamasına geçmek istiyor musunuz?'
+        onTimeout: 'reject'
+  - job: waitForValidation2
+    displayName: Kamunet-K8s-Prod ortamına yükleme öncesi onay işlemi
+    dependsOn: waitForValidation1
+    pool:
+      name: 'server'
+    steps:
+    - task: ManualValidation@0
+      timeoutInMinutes: 10 
+      inputs:
+        notifyUsers: |
+          nuriaktas@jandarma.gov.tr
+          yunusgezer@jandarma.gov.tr
+          uuzun@jandarma.gov.tr
+          serhatcelik@jandarma.gov.tr
+          abdulhamitcicek@jandarma.gov.tr
+        instructions: 'Prod cluster deploy işlemini onaylıyor musunuz?'
+        onTimeout: 'reject'
+- stage: Prod_Deploy
+  displayName:  Keycloak2025-CD-Kamunet-yaml
+  jobs:
+  - job: Release
+    displayName: Kamunet-K8s-Prod
+    pool:
+      name: 'Goksu-ArgoCD'
+    steps:
+    - task: Bash@3
+      displayName: 'Bash Script-(Build sonrası yeni imaj tag deployment dosyası olan juga-keycloak.yaml dosyasına yazılır)'
+      inputs:
+        targetType: 'inline'
+        script: |
+          set -x
+          #env GIT_TERMINAL_PROMPT=1
+
+          #REPO_URL : Azure DevOps da argocd.git projesinin sag ustteki clone butonuna basildiginda SSH sekmesinde yazan adres
+          REPO_URL="ssh://tfs.jandarma.gov.tr:1903/tfs/ArgoCD/argocd.git/_git/argocd.git"
+
+          git config --global user.email "khargtfs01@example.com"
+          git config --global user.name "argocd-git-user"
+          NAMESPACE=keycloak2025
+          
+          git clone "$REPO_URL" /tmp/temp_repo
+
+          cd /tmp/temp_repo/apps/kamunet/applications/$NAMESPACE/prod/deployment
+          REPLACE_TAG=$(cat juga-keycloak.yaml | grep image: | cut -d':' -f 3)
+          sed -i "s/$REPLACE_TAG/$BUILD_SOURCEVERSION-$BUILD_BUILDID/g" ./juga-keycloak.yaml
+          
+          git add .
+          git commit -m "$NAMESPACE/prod/deployment/juga-keycloak.yaml dosyası güncellendi"
+          git push
+
+          rm -rf /tmp/temp_repo
